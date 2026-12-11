@@ -6232,11 +6232,11 @@ window.QUIZ_BANK = [
           </div>
           <div>
             <div class="line"></div>
-            <div>ลงชื่อครูผู้ตรวจ (${UI.esc(team.teacher || '........................................')})</div>
+            <div>ลงชื่อครูผู้ตรวจ (${UI.esc(team.teacher || 'นายศักรินทร์ ปีเถาะ')})</div>
             <div style="font-size:13px;color:#64748b">ครูผู้สอนรายวิชาเครือข่ายคอมพิวเตอร์</div>
           </div>
         </div>
-        <div class="rp-foot">สร้างโดยสื่อการเรียนการสอน VLAN Lab Simulator (อ้างอิง Cisco Packet Tracer 9.0) · ระดับชั้นมัธยมศึกษาปีที่ 4</div>
+        <div class="rp-foot">สร้างโดยสื่อการเรียนการสอน VLAN Lab Simulator (อ้างอิง Cisco Packet Tracer 9.0) · ระดับชั้นมัธยมศึกษาปีที่ 4/4</div>
       </div>
     </div>`;
 
@@ -6401,11 +6401,11 @@ window.QUIZ_BANK = [
       c.fillText(line2, sx + sigW / 2, y + 64);
     };
     drawSig(padX, `ลงชื่อตัวแทนกลุ่ม (${state.team.members[0] ? state.team.members[0].name : '................................'})`, `นักเรียนชั้น ${state.team.room || 'ม.4'}`);
-    drawSig(padX + sigW + 80, `ลงชื่อครูผู้ตรวจ (${state.team.teacher || '................................'})`, 'ครูผู้สอนรายวิชาเครือข่ายคอมพิวเตอร์');
+    drawSig(padX + sigW + 80, `ลงชื่อครูผู้ตรวจ (${state.team.teacher || 'นายศักรินทร์ ปีเถาะ'})`, 'ครูผู้สอนรายวิชาเครือข่ายคอมพิวเตอร์');
 
     // Footer
     c.textAlign = 'center'; c.fillStyle = '#94a3b8'; c.font = font(16);
-    c.fillText('สื่อการเรียนการสอน VLAN Lab Simulator (อ้างอิง Cisco Packet Tracer 9.0) · ระดับชั้นมัธยมศึกษาปีที่ 4', W / 2, H - 44);
+    c.fillText('สื่อการเรียนการสอน VLAN Lab Simulator (อ้างอิง Cisco Packet Tracer 9.0) · ระดับชั้นมัธยมศึกษาปีที่ 4/4', W / 2, H - 44);
 
     // Download
     const link = document.createElement('a');
