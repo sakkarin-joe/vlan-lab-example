@@ -6282,7 +6282,7 @@ window.QUIZ_BANK = [
           </div>
           <div>
             <div class="line"></div>
-            <div>ลงชื่อครูผู้ตรวจ (${UI.esc(team.teacher || '........................................')})</div>
+            <div>(${UI.esc(team.teacher || 'นายศักรินทร์ ปีเถาะ')})</div>
             <div style="font-size:13px;color:#64748b">ครูผู้สอนรายวิชาเครือข่ายคอมพิวเตอร์</div>
           </div>
         </div>
@@ -6451,7 +6451,7 @@ window.QUIZ_BANK = [
       c.fillText(line2, sx + sigW / 2, y + 64);
     };
     drawSig(padX, `ลงชื่อตัวแทนกลุ่ม (${state.team.members[0] ? state.team.members[0].name : '................................'})`, `นักเรียนชั้น ${state.team.room || 'ม.4'}`);
-    drawSig(padX + sigW + 80, `ลงชื่อครูผู้ตรวจ (${state.team.teacher || '................................'})`, 'ครูผู้สอนรายวิชาเครือข่ายคอมพิวเตอร์');
+    drawSig(padX + sigW + 80, `(${state.team.teacher || 'นายศักรินทร์ ปีเถาะ'})`, 'ครูผู้สอนรายวิชาเครือข่ายคอมพิวเตอร์');
 
     // Footer
     c.textAlign = 'center'; c.fillStyle = '#94a3b8'; c.font = font(16);
@@ -6510,7 +6510,7 @@ window.QUIZ_BANK = [
     return {
       sid: sid || '',
       updatedAt: Date.now(),
-      team: { room: 'ม.4/1', teacher: '', school: 'รายวิชาเครือข่ายคอมพิวเตอร์ ระดับชั้น ม.4', members: [] },
+      team: { room: 'ม.4/4', teacher: '', school: 'รายวิชาเครือข่ายคอมพิวเตอร์ ระดับชั้น ม.4', members: [] },
       lessonsRead: [],
       game: {},
       quiz: { score: 0, total: 0, bestPct: 0 }
