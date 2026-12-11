@@ -5,11 +5,37 @@
 (function (global) {
   'use strict';
   const UI = global.UI;
-  const STORAGE_KEY = 'vlan_lab_m4_v1';
+  const SESS_PREFIX = 'vlan_lab_m4_sess_';
+  const TAB_SID_KEY = 'vlan_lab_m4_tab_sid';
+  const TAB_STATE_KEY = 'vlan_lab_m4_tab_state';
   const AVATAR_COLORS = ['#38bdf8', '#f472b6', '#34d399'];
 
-  function defaultState() {
+  function genSessionId() {
+    if (global.crypto && global.crypto.getRandomValues) {
+      const a = new Uint8Array(6);
+      global.crypto.getRandomValues(a);
+      return 'S' + Array.from(a, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+    return 'S' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+  }
+
+  function getOrCreateTabSid() {
+    try {
+      let sid = sessionStorage.getItem(TAB_SID_KEY);
+      if (!sid) {
+        sid = genSessionId();
+        sessionStorage.setItem(TAB_SID_KEY, sid);
+      }
+      return sid;
+    } catch (e) {
+      return genSessionId();
+    }
+  }
+
+  function defaultState(sid) {
     return {
+      sid: sid || '',
+      updatedAt: Date.now(),
       team: { room: 'ม.4/1', teacher: '', school: 'รายวิชาเครือข่ายคอมพิวเตอร์ ระดับชั้น ม.4', members: [] },
       lessonsRead: [],
       game: {},
@@ -17,27 +43,160 @@
     };
   }
 
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultState();
-      const parsed = JSON.parse(raw);
-      return Object.assign(defaultState(), parsed, {
-        team: Object.assign(defaultState().team, parsed.team || {})
-      });
-    } catch (e) {
-      return defaultState();
-    }
+  function normalizeState(parsed, sid) {
+    const base = defaultState(sid);
+    if (!parsed || typeof parsed !== 'object') return base;
+    return Object.assign(base, parsed, {
+      sid: sid || parsed.sid || base.sid,
+      team: Object.assign(base.team, parsed.team || {}),
+      lessonsRead: Array.isArray(parsed.lessonsRead) ? parsed.lessonsRead : [],
+      game: parsed.game && typeof parsed.game === 'object' ? parsed.game : {},
+      quiz: Object.assign(base.quiz, parsed.quiz || {})
+    });
   }
 
+  function hasMeaningfulData(st) {
+    return (st.team && st.team.members && st.team.members.length > 0) ||
+      (st.lessonsRead && st.lessonsRead.length > 0) ||
+      (st.game && Object.keys(st.game).length > 0) ||
+      (st.quiz && st.quiz.total > 0);
+  }
+
+  function loadSessionState(sid) {
+    try {
+      const tabRaw = sessionStorage.getItem(TAB_STATE_KEY);
+      if (tabRaw) {
+        const parsed = JSON.parse(tabRaw);
+        if (parsed && parsed.sid === sid) return normalizeState(parsed, sid);
+      }
+      const raw = localStorage.getItem(SESS_PREFIX + sid);
+      if (raw) return normalizeState(JSON.parse(raw), sid);
+    } catch (e) {}
+    return defaultState(sid);
+  }
+
+  const initialSid = getOrCreateTabSid();
+
   const App = {
-    state: loadState(),
+    sid: initialSid,
+    state: loadSessionState(initialSid),
     currentView: 'home',
     currentLessonId: (global.LESSONS && global.LESSONS[0] && global.LESSONS[0].id) || 'l1',
 
     save() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state)); } catch (e) {}
+      this.state.sid = this.sid;
+      this.state.updatedAt = Date.now();
+      const json = JSON.stringify(this.state);
+      try { sessionStorage.setItem(TAB_STATE_KEY, json); } catch (e) {}
+      try {
+        // บันทึกลงคีย์เฉพาะของเซสชันนี้เท่านั้น ไม่ทับข้อมูลแท็บหรือผู้ใช้อื่น
+        if (hasMeaningfulData(this.state) || localStorage.getItem(SESS_PREFIX + this.sid)) {
+          localStorage.setItem(SESS_PREFIX + this.sid, json);
+        }
+      } catch (e) {}
       this.renderTeamChip();
+    },
+
+    listSavedSessions() {
+      const list = [];
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k || !k.startsWith(SESS_PREFIX)) continue;
+          const sid = k.slice(SESS_PREFIX.length);
+          const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+          if (parsed) list.push(normalizeState(parsed, sid));
+        }
+      } catch (e) {}
+      return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    },
+
+    startNewSession() {
+      const newSid = genSessionId();
+      this.sid = newSid;
+      this.state = defaultState(newSid);
+      try {
+        sessionStorage.setItem(TAB_SID_KEY, newSid);
+        sessionStorage.setItem(TAB_STATE_KEY, JSON.stringify(this.state));
+      } catch (e) {}
+      this.renderTeamChip();
+      this.go(this.currentView);
+    },
+
+    switchSession(targetSid) {
+      try {
+        const raw = localStorage.getItem(SESS_PREFIX + targetSid);
+        if (!raw) return false;
+        const st = normalizeState(JSON.parse(raw), targetSid);
+        this.sid = targetSid;
+        this.state = st;
+        sessionStorage.setItem(TAB_SID_KEY, targetSid);
+        sessionStorage.setItem(TAB_STATE_KEY, JSON.stringify(st));
+        this.renderTeamChip();
+        this.go(this.currentView);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    },
+
+    deleteSession(targetSid) {
+      try { localStorage.removeItem(SESS_PREFIX + targetSid); } catch (e) {}
+      if (targetSid === this.sid) {
+        this.startNewSession();
+      }
+    },
+
+    resetLessons() {
+      this.state.lessonsRead = [];
+      this.currentLessonId = (global.LESSONS && global.LESSONS[0] && global.LESSONS[0].id) || 'l1';
+      this.save();
+      if (this.currentView === 'lessons') {
+        this.renderLessons(this.currentLessonId, { skipMarkRead: true });
+      } else if (this.currentView === 'home') {
+        this.renderHome();
+      } else if (this.currentView === 'report' && global.Report) {
+        global.Report.render();
+      }
+      UI.toast('รีเซ็ตความคืบหน้าบทเรียนเป็น 0/8 เรียบร้อยแล้ว', 'ok');
+    },
+
+    resetAllSessionProgress() {
+      this.state.lessonsRead = [];
+      this.state.game = {};
+      this.state.quiz = { score: 0, total: 0, bestPct: 0 };
+      this.currentLessonId = (global.LESSONS && global.LESSONS[0] && global.LESSONS[0].id) || 'l1';
+      this.save();
+      if (this.currentView === 'lessons') {
+        this.renderLessons(this.currentLessonId, { skipMarkRead: true });
+      } else {
+        this.go(this.currentView);
+      }
+      UI.toast('รีเซ็ตความคืบหน้าทั้งหมดของเซสชันนี้แล้ว (ไม่กระทบผู้ใช้อื่น)', 'ok');
+    },
+
+    openResetLessonsModal() {
+      const readCount = (this.state.lessonsRead || []).length;
+      const total = (global.LESSONS || []).length || 8;
+      const m = UI.modal(`
+        <h2>↺ รีเซ็ตความคืบหน้าบทเรียน</h2>
+        <p class="muted" style="margin-top:0">ขณะนี้คุณอ่านบทเรียนไปแล้ว <b>${readCount}/${total} บท</b> (เซสชัน <code>#${UI.esc(this.sid.slice(-4))}</code> — การรีเซ็ตจะมีผลเฉพาะเซสชันของคุณเท่านั้น ไม่กระทบผู้ใช้อื่น)</p>
+        <div style="display:flex;flex-direction:column;gap:10px;margin:16px 0">
+          <button class="btn btn-warn" id="rst-lessons-only" style="justify-content:flex-start;padding:12px 16px;text-align:left">
+            <span>📖</span>
+            <span><b>รีเซ็ตเฉพาะบทเรียน (0/${total} บท)</b><br><small style="color:var(--muted)">ล้างเครื่องหมาย "อ่านแล้ว" ทุกบทและกลับไปบทที่ 1 (เก็บคะแนนเกมและแบบทดสอบไว้)</small></span>
+          </button>
+          <button class="btn btn-danger" id="rst-all-progress" style="justify-content:flex-start;padding:12px 16px;text-align:left">
+            <span>🗑️</span>
+            <span><b>รีเซ็ตความคืบหน้าทั้งหมดในเซสชันนี้</b><br><small style="color:var(--muted)">ล้างบทเรียน + คะแนนเกม 6 ด่าน + คะแนนแบบทดสอบ (คงชื่อสมาชิกกลุ่มไว้)</small></span>
+          </button>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" id="rst-cancel">ยกเลิก</button>
+        </div>`);
+      m.el.querySelector('#rst-cancel').addEventListener('click', () => m.close());
+      m.el.querySelector('#rst-lessons-only').addEventListener('click', () => { m.close(); this.resetLessons(); });
+      m.el.querySelector('#rst-all-progress').addEventListener('click', () => { m.close(); this.resetAllSessionProgress(); });
     },
 
     saveTeam(team) {
@@ -233,16 +392,18 @@
     },
 
     /* ---------------- Lesson Viewer ---------------- */
-    renderLessons(lessonId) {
+    renderLessons(lessonId, opts) {
+      opts = opts || {};
       const root = document.getElementById('lessons-root');
       const list = global.LESSONS || [];
       if (!root || !list.length) return;
       const idx = Math.max(0, list.findIndex(l => l.id === lessonId));
       const cur = list[idx];
       this.currentLessonId = cur.id;
-      this.markLessonRead(cur.id);
+      if (!opts.skipMarkRead) this.markLessonRead(cur.id);
 
       const readSet = new Set(this.state.lessonsRead);
+      const isCurRead = readSet.has(cur.id);
       const pct = Math.round((readSet.size / list.length) * 100);
       const prev = list[idx - 1];
       const next = list[idx + 1];
@@ -252,7 +413,10 @@
           <aside class="glass lesson-nav">
             <h3>📚 สารบัญบทเรียน (8 บท)</h3>
             <div class="lesson-progress">
-              อ่านแล้ว <b>${readSet.size}/${list.length}</b> บท (${pct}%)
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <span>อ่านแล้ว <b>${readSet.size}/${list.length}</b> บท (${pct}%)</span>
+                <button class="btn btn-sm btn-danger" id="btn-reset-lessons" title="รีเซ็ตความคืบหน้าบทเรียน" style="padding:3px 9px;font-size:12px">↺ รีเซ็ตบทเรียน</button>
+              </div>
               <div class="bar"><i style="width:${pct}%"></i></div>
             </div>
             ${list.map((l, i) => `
@@ -267,7 +431,10 @@
           </aside>
           <article class="glass lesson-content">
             <div class="lesson-head">
-              <div class="chap">บทที่ ${idx + 1} จาก ${list.length} · VLAN เบื้องต้น (ม.4)</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+                <div class="chap">บทที่ ${idx + 1} จาก ${list.length} · VLAN เบื้องต้น (ม.4)</div>
+                ${isCurRead ? '' : `<button class="btn btn-sm btn-success" id="l-mark-read">✓ ทำเครื่องหมายว่าอ่านบทนี้แล้ว</button>`}
+              </div>
               <h1>${cur.icon} ${UI.esc(cur.title)}</h1>
               <div class="meta">
                 <span>📌 ${UI.esc(cur.subtitle)}</span>
@@ -300,6 +467,15 @@
           else UI.toast('คัดลอกคำสั่งพร้อมใช้งาน');
         });
         blk.appendChild(btn);
+      });
+
+      const resetBtn = document.getElementById('btn-reset-lessons');
+      if (resetBtn) resetBtn.addEventListener('click', () => this.openResetLessonsModal());
+      const markBtn = document.getElementById('l-mark-read');
+      if (markBtn) markBtn.addEventListener('click', () => {
+        this.markLessonRead(cur.id);
+        this.renderLessons(cur.id);
+        UI.toast(`บันทึกว่าอ่านบทที่ ${idx + 1} แล้ว`, 'ok');
       });
 
       root.querySelectorAll('.lesson-item').forEach(el => el.addEventListener('click', () => {

@@ -32,15 +32,41 @@
     return { gameTotal, gameMax, gamePct, gameDone, stars, lessonsDone, lessonsTotal, lessonsPct, quizPct, overall, grade };
   }
 
-  /* ---------------- Team Modal (1-3 Students) ---------------- */
+  /* ---------------- Team Modal (1-3 Students + Multi-Session Isolation) ---------------- */
   function openTeamModal(onSaved) {
     const state = global.App.state;
+    const sid = global.App.sid || '';
     const team = state.team;
     const members = [0, 1, 2].map(i => team.members[i] || { name: '', no: '' });
+    const otherSessions = (global.App.listSavedSessions ? global.App.listSavedSessions() : []).filter(s => s.sid !== sid);
+
+    const savedHtml = otherSessions.length ? `
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+        <div class="lbl">📂 เซสชันกลุ่มอื่นที่บันทึกไว้ในเครื่องนี้ (${otherSessions.length} กลุ่ม) — แยกอิสระไม่ทับกัน</div>
+        <div style="display:flex;flex-direction:column;gap:6px;max-height:150px;overflow:auto">
+          ${otherSessions.map(s => {
+            const names = (s.team && s.team.members && s.team.members.length)
+              ? s.team.members.map(x => x.name).join(', ')
+              : 'ยังไม่ระบุชื่อกลุ่ม';
+            const sum = calcSummary(s);
+            return `<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--panel-2);border:1px solid var(--border);font-size:13px">
+              <div style="flex:1;min-width:0">
+                <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${UI.esc(names)}</div>
+                <div class="muted" style="font-size:12px">ห้อง ${UI.esc((s.team && s.team.room) || 'ม.4')} · ผ่าน ${sum.gameDone}/6 ด่าน · บทเรียน ${sum.lessonsDone}/8 · <code>#${UI.esc(s.sid.slice(-4))}</code></div>
+              </div>
+              <button class="btn btn-sm" data-load-sid="${UI.esc(s.sid)}">เปิดใช้</button>
+              <button class="btn btn-sm btn-danger" data-del-sid="${UI.esc(s.sid)}" title="ลบเซสชันนี้">✕</button>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>` : '';
 
     const m = UI.modal(`
-      <h2>👥 ข้อมูลผู้เรียน / สมาชิกกลุ่ม (ไม่เกิน 3 คน)</h2>
-      <p class="muted" style="margin-top:0">กรอกชื่อ-นามสกุลสมาชิกในกลุ่ม (อย่างน้อย 1 คน สูงสุด 3 คน) เพื่อแสดงบนใบสรุปคะแนนส่งครู</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+        <h2 style="margin:0">👥 ข้อมูลผู้เรียน / สมาชิกกลุ่ม (ไม่เกิน 3 คน)</h2>
+        <span class="badge v30" title="รหัสเซสชันเฉพาะแท็บนี้">🔒 เซสชัน #${UI.esc(sid.slice(-4))}</span>
+      </div>
+      <p class="muted" style="margin-top:0;font-size:14px">ระบบแยกพื้นที่บันทึกข้อมูลอิสระตามแต่ละแท็บและแต่ละเครื่อง ใช้งานพร้อมกันได้หลายคนโดยไม่ทับข้อมูลกัน</p>
       <div class="form-grid">
         <div>
           <label>ชั้น / ห้องเรียน</label>
@@ -63,12 +89,36 @@
           <input class="input text" data-mno="${i}" placeholder="เลขที่" value="${UI.esc(mb.no)}">
         </div>`).join('')}
       <div id="tm-err" style="color:#f87171;font-size:13.5px;min-height:20px"></div>
-      <div class="modal-actions">
-        <button class="btn" id="tm-cancel">ยกเลิก</button>
-        <button class="btn btn-primary" id="tm-save">บันทึกข้อมูลกลุ่ม</button>
-      </div>`);
+      <div class="modal-actions" style="justify-content:space-between">
+        <button class="btn btn-sm" id="tm-new-sess" title="สร้างเซสชันใหม่สำหรับกลุ่มถัดไป โดยไม่ลบข้อมูลกลุ่มเดิม">➕ เริ่มเซสชันกลุ่มใหม่</button>
+        <div style="display:flex;gap:10px">
+          <button class="btn" id="tm-cancel">ยกเลิก</button>
+          <button class="btn btn-primary" id="tm-save">บันทึกข้อมูลกลุ่ม</button>
+        </div>
+      </div>
+      ${savedHtml}`);
 
     m.el.querySelector('#tm-cancel').addEventListener('click', () => m.close());
+    m.el.querySelector('#tm-new-sess').addEventListener('click', () => {
+      m.close();
+      global.App.startNewSession();
+      UI.toast(`เริ่มเซสชันกลุ่มใหม่ #${global.App.sid.slice(-4)} แล้ว (ข้อมูลกลุ่มเดิมยังอยู่ครบ)`, 'ok');
+      if (onSaved) onSaved();
+    });
+    m.el.querySelectorAll('[data-load-sid]').forEach(btn => btn.addEventListener('click', () => {
+      const ok = global.App.switchSession(btn.dataset.loadSid);
+      m.close();
+      if (ok) {
+        UI.toast(`สลับไปยังเซสชัน #${btn.dataset.loadSid.slice(-4)} เรียบร้อย`, 'ok');
+        if (onSaved) onSaved();
+      }
+    }));
+    m.el.querySelectorAll('[data-del-sid]').forEach(btn => btn.addEventListener('click', () => {
+      global.App.deleteSession(btn.dataset.delSid);
+      m.close();
+      UI.toast('ลบเซสชันที่เลือกเรียบร้อยแล้ว');
+      openTeamModal(onSaved);
+    }));
     m.el.querySelector('#tm-save').addEventListener('click', () => {
       const list = [];
       for (let i = 0; i < 3; i++) {
@@ -87,7 +137,7 @@
         members: list.slice(0, 3)
       });
       m.close();
-      UI.toast(`บันทึกสมาชิกกลุ่มจำนวน ${list.length} คนเรียบร้อย`, 'ok');
+      UI.toast(`บันทึกสมาชิกกลุ่มจำนวน ${list.length} คนเรียบร้อย (เซสชัน #${global.App.sid.slice(-4)})`, 'ok');
       if (onSaved) onSaved();
       if (global.App.currentView === 'report') render();
     });
